@@ -3,18 +3,18 @@
     <section class="section header">
       <h1 class="title">Selective Knowledge Control</h1>
       <div class="subtitle">
-        for Continual GUI Agents Learning Over Application Streams
+        for Continual Learning of GUI Agents over Application Streams
       </div>
 
       <div class="author-list">
-        <span class="author">Zirui Shang<sup>1,2</sup>, Xin Shu<sup>3</sup>, Yang Liu<sup>2</sup>, Zhi Gao<sup>1,2,4</sup>, Xinxiao Wu<sup>1,4</sup>, Lifeng Fan<sup>2</sup></span>
+        <span class="author">Zirui Shang<sup>1,2</sup>, Xin Shu<sup>2,3</sup>, Yang Liu<sup>2</sup>, Zhi Gao<sup>1,2,4</sup>, Xinxiao Wu<sup>1,4</sup>, Lifeng Fan<sup>2</sup></span>
       </div>
       <div class="affiliation-list">
         <div>1. Beijing Key Laboratory of Intelligent Information Technology, School of Computer Science &amp; Technology, Beijing Institute of Technology</div>
         <div>2. State Key Laboratory of General Artificial Intelligence, BIGAI</div>
         <div>3. Wuhan University</div>
         <div>4. Guangdong Laboratory of Machine Perception and Intelligent Computing, Shenzhen MSU-BIT University</div>
-        <div class="corresponding">Corresponding author: gaozhibit@bit.edu.cn</div>
+        <div class="corresponding">Corresponding authors: gaozhibit@bit.edu.cn, wuxinxiao@bit.edu.cn</div>
       </div>
 
       <div class="links">

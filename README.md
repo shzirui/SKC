@@ -2,7 +2,7 @@
 
 This branch contains the Vite/Vue project page for:
 
-**Selective Knowledge Control for Continual Learning of GUI Agents Over Application Streams**
+**Selective Knowledge Control for Continual Learning of GUI Agents over Application Streams**
 
 ## Development
 
