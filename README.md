@@ -1,269 +1,160 @@
 # Selective Knowledge Control for Continual Learning of GUI Agents over Application Streams
-### Selective Knowledge Control for Continual Learning of GUI Agents over Application Streams
 
-<p align="center">
-&nbsp&nbsp🌐 <a href="https://shzirui.github.io/SKC/">Website</a>&nbsp&nbsp | &nbsp&nbsp📑 <a href="http://arxiv.org/abs/2609.06530">Paper</a> &nbsp&nbsp | &nbsp&nbsp💻 <a href="https://github.com/shzirui/SKC">Code</a>&nbsp&nbsp | &nbsp&nbsp🤖 <a href="https://huggingface.co/XinShu3047/gui-agent-checkpoints">Model</a>&nbsp&nbsp
-</p>
+[Project page](https://shzirui.github.io/SKC/) · [Paper](https://arxiv.org/abs/2609.06530) · [Models](https://huggingface.co/XinShu3047/gui-agent-checkpoints)
 
-This repository extends the [DART-GUI](https://github.com/computer-use-agents/dart-gui) training infrastructure with **Selective Knowledge Control (SKC)**, a lightweight continual-learning method for GUI agents trained over a stream of applications.
+This repository extends [DART-GUI](https://github.com/Computer-use-agents/dart-gui) with **Selective Knowledge Control (SKC)** for continual learning over application streams. SKC protects application-specific knowledge and permits controlled updates to shared knowledge through activation-conditioned gradient manipulation.
 
-For the full DART-GUI setup and system details, please refer to the official DART-GUI repository.
+## Repository layout
 
-## 🚀 Quick Start
-
-This guide follows the original DART-GUI structure: prepare containers and database, start the rollout service, start the GUI environment runner, then start training. The new SKC-specific part is the `gradient_surgery` configuration and the SKC state file used during training.
-
-### 1. Preparation
-
-#### Download Docker Images
-
-Use DART-GUI-compatible images for the rollout service, trainer, and GUI environment. The exact image may depend on your cluster, CUDA/vLLM version, and accelerator type.
-
-For the original DART-GUI image and environment instructions, see:
-
-- DART-GUI: https://github.com/computer-use-agents/dart-gui
-- GUI-Docker-Env: `GUI-Docker-Env/`
-
-A MySQL container is also required:
-
-```bash
-docker pull mysql:8.0.44-debian
+```text
+verl/                  Async trainer and SKC gradient control
+scripts/protection/    Activation selection and historical SVD directions
+scripts/               State utilities, prompt preparation and baseline tools
+examples/osworld/      Training entry points
+dart_rollouter/       Model service and GUI rollout workers
+GUI-Docker-Env/        GUI environment service
+evaluation_examples/  Task definitions and task indexes
+eval/ and mm_agents/  Evaluation and UI-TARS agent support
 ```
 
-#### Prepare Model Checkpoints
+The environment and rollout code is included directly; no submodule initialization is needed. For Docker image downloads, environment deployment, and the original distributed training architecture, follow the [DART-GUI setup](https://github.com/Computer-use-agents/dart-gui). `GUI-Docker-Env/` retains its upstream installation instructions.
 
-Download the base GUI-agent model separately. For example:
+## 1. Environment and shared configuration
+
+Use matching DART-GUI trainer, rollout, and GUI environment images. Keep their CUDA, PyTorch, vLLM and flash-attention versions together. In the trainer and rollout environments, install the local code and additional dependencies:
 
 ```bash
-huggingface-cli download ByteDance-Seed/UI-TARS-1.5-7B --local-dir /path/to/UI-TARS-1.5-7B
+python -m pip install -e . --no-deps
+python -m pip install -r requirements.txt
 ```
 
-Set this path in both the rollout model-service config and the trainer launch script.
+`requirements.txt` contains additions to the DART images, not a standalone GPU-stack lockfile. The optional `environment.yml` creates only a Python 3.10 shell environment; install the DART GPU stack separately if not using its images.
 
-#### Prepare SKC State Artifacts
+Mount this checkout, models, and rollout results at the same paths in the relevant containers. Export these settings in each trainer and rollout shell:
 
-Configure the paths, task list, checkpoints, and parameters at the top of `scripts/protection/prepare_skc_state.sh`, then run:
+```bash
+export MODEL_PATH=/path/to/UI-TARS-1.5-7B
+export DB_HOST=127.0.0.1
+export DB_PORT=3306
+export DB_USER=root
+export DB_PASSWORD='your-database-password'
+export DB_DATABASE=dart
+export RUN_ID=results/skc_stage1
+export ROLLOUT_SERVER_URL=http://127.0.0.1:15959
+```
+
+Create the `dart` database in MySQL before launching workers. The ORM creates its tables when connecting. The trainer and rollout processes must use the same database and `RUN_ID`.
+
+Copy and edit the rollout configuration:
+
+```bash
+cp dart_rollouter/config/config_example.yaml dart_rollouter/config/config.yaml
+```
+
+Set `task.task_file` to the current application's training-task index and `task.osworld_root` to its task-definition directory. Paths in this configuration are relative to `dart_rollouter/` unless absolute. Configure model replicas, ports, environment provider, and concurrency for your deployment. The template reads `MODEL_PATH`, `RUN_ID`, and `DB_PASSWORD` from the environment; these settings must be consistent across processes.
+
+## 2. Prepare prompts and start rollout
+
+Run these commands from the repository root. Prompt preparation creates `evaluation_examples/system_prompt_token_ids/system_prompts.pt`, which the asynchronous trainer requires:
+
+```bash
+python scripts/prepare_system_prompts.py
+```
+
+Start the model service, then the rollout workers, in separate shells:
+
+```bash
+CUDA_VISIBLE_DEVICES=0,1 bash dart_rollouter/model_service.sh
+bash dart_rollouter/run.sh
+```
+
+Both scripts use the active environment and locate the rollout directory themselves. `model_service.sh` accepts Hydra overrides, for example `model.replicas=1`. GPU allocation for rollout should be separate from the trainer allocation when running on the same host.
+
+## 3. Train an application stage
+
+For the first application, run full-parameter training without a historical state:
+
+```bash
+CUDA_VISIBLE_DEVICES=2,3,4,5 N_GPUS_PER_NODE=4 \
+  TRAIN_TASKS=/data/skc/application_train.json \
+  VAL_TASKS=/data/skc/application_eval.json \
+  bash examples/osworld/async/train.sh
+```
+
+For subsequent applications, select their task indexes and `RUN_ID` in both rollout and training, and supply the previous history state:
+
+```bash
+GRADIENT_SURGERY_STATE_PATH=/data/skc/stage1/gradient_surgery_state.pt \
+  bash examples/osworld/async/train.sh
+```
+
+Providing a state enables SKC automatically. With no state, the default is ordinary full-parameter training; LoRA is disabled. `debug.sh` remains a compatibility alias for `train.sh`.
+
+The launcher retains the existing experiment hyperparameters and `gspo` loss setting. Use `LOSS_MODE=vanilla` for the vanilla policy-loss setting. To inspect the resolved command without starting Ray, loading a model, or connecting to MySQL:
+
+```bash
+DRY_RUN=1 bash examples/osworld/async/train.sh
+```
+
+Additional Hydra overrides can be appended, for example `trainer.total_epochs=2`. Logging defaults to the console and a local log file. Set `TRAINER_LOGGER='[console,swanlab]'` and your SwanLab credentials to enable SwanLab.
+
+## 4. Build the historical state
+
+After each stage, collect successful trajectories and select critical neurons. The included extractor can convert rollout/evaluation traces into activation-analysis samples:
+
+```bash
+python scripts/protection/extract_samples_smart.py \
+  --task_id_file /data/skc/application_train.json \
+  --results_dir /data/skc/application_results \
+  --output_path /data/skc/application_samples.jsonl
+```
+
+Edit the configuration block in `scripts/protection/prepare_skc_state.sh`:
+
+- `MODEL_PATH`, `SAMPLES_JSONL`, `PROTECTION_ROOT`, and `APPLICATION_NAME` select the current activation analysis. Extracted samples use `INPUT_FIELD=content`.
+- `CHECKPOINT_DIRS` lists the initial checkpoint and the checkpoint after **every** completed application, in order.
+- `TASK_SPECS` lists each completed application as `name=protection_folder`, in the same order. There must be one more checkpoint than task specification.
+- `STATE_OUTPUT_DIR` selects the output directory. The supplied model settings use layer 20, top-2% activation selection and four historical directions.
 
 ```bash
 bash scripts/protection/prepare_skc_state.sh
 ```
 
-### 2. Docker Initialization
+The script selects the current application's neurons and recomputes dSVD history over **all** configured applications, directly writing `gradient_surgery_state.pt`. Retain the older protection folders and checkpoint paths when extending the stream. Feed this file to the next stage's `GRADIENT_SURGERY_STATE_PATH`.
 
-Initialize the same components as DART-GUI: rollout service, trainer, MySQL, and GUI environment workers.
+The complete state already contains the historical neuron union and per-neuron direction subspaces. `scripts/build_gradient_surgery_state.py` is available for converting existing layer-20 artifacts; `scripts/merge_gradient_surgery_state.py` supports legacy **2D vector states**, not the 3D dSVD states used by this workflow.
 
-#### Rollouter Container
+## 5. Baselines, ablations and evaluation
 
-Used for the vLLM rollout model service.
-
-```bash
-docker run -dit \
-  --name rollouter \
-  --gpus all \
-  --network=host \
-  --shm-size=128g \
-  -v /path/to/workspace:/workspace \
-  <dart-gui-compatible-rollout-image> \
-  sleep infinity
-```
-
-#### Trainer Container
-
-Used for verl/FSDP training.
+Use the same task indexes and training resources for comparisons. Select one baseline at a time:
 
 ```bash
-docker run -dit \
-  --name trainer \
-  --gpus all \
-  --network=host \
-  --shm-size=128g \
-  -v /path/to/workspace:/workspace \
-  <dart-gui-compatible-trainer-image> \
-  sleep infinity
+# Replay
+GRADIENT_SURGERY=false USE_REPLAY=true REPLAY_RUN_IDS='[results/stage1]' \
+  bash examples/osworld/async/train.sh
+
+# EWC (prepare the state with scripts/build_ewc_state.py --help)
+GRADIENT_SURGERY=false USE_EWC=true EWC_STATE_PATH=/data/skc/ewc_state.pt \
+  bash examples/osworld/async/train.sh
+
+# LoRA; instruction-router tools are scripts/build_lora_router_dataset.py and train_lora_router.py
+GRADIENT_SURGERY=false USE_LORA=true bash examples/osworld/async/train.sh
 ```
 
-#### MySQL Container
+For SKC ablations, set `GRADIENT_SURGERY_ALL_PROJECT=true` or `GRADIENT_SURGERY_ALL_ZERO=true` with a historical state. `PROFILE_EFFICIENCY_METRICS=true` records timing/throughput metrics in `logs/`.
 
-Database server for rollout records and checkpoint versions.
+The trainer's OSWorld evaluation dependencies are retained. To evaluate a served UI-TARS checkpoint separately, configure its OpenAI-compatible endpoint and the GUI environment server:
 
 ```bash
-docker run -dit \
-  --name mysql-server \
-  -p 3306:3306 \
-  -e MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD} \
-  -v /path/to/mysql:/var/lib/mysql \
-  mysql:8.0.44-debian
+export OPENAI_BASE_URL=http://127.0.0.1:8000/v1
+export GUI_SERVER_URL=http://127.0.0.1:4999
+python -m eval.run_uitars --model /path/to/served/checkpoint \
+  --test_all_meta_path /data/skc/application_eval.json \
+  --observation_type screenshot --max_steps 30
 ```
 
-### 3. Database Configuration
+The model name must match the served model ID. The full benchmark task definitions remain under `evaluation_examples/examples/`; choose the intended evaluation subset explicitly. This launcher connects to an existing model endpoint and GUI service.
 
-The pipeline uses MySQL in the same way as DART-GUI. The most important tables are:
+## Acknowledgments
 
-- `rollout_run`: stores trajectory metadata, rewards, task IDs, split paths, usage state, and model version.
-- `checkpoint`: stores checkpoint paths and deployment status for model synchronization.
-
-Set database credentials before launching rollout and training processes:
-
-```bash
-export DB_HOST="127.0.0.1"
-export DB_USER="root"
-export DB_PASSWORD="${DB_PASSWORD}"
-export DB_DATABASE="dart"
-export DB_PORT="3306"
-export DB_CHARSET="utf8mb4"
-```
-
-For the full original SQL schema, see `README.md.infra_backup` or the official DART-GUI repository.
-
-### 4. Environment Setup (GUI Workers)
-
-Follow the DART-GUI environment setup for OSWorld-style GUI workers:
-
-- `GUI-Docker-Env/`
-- https://github.com/computer-use-agents/dart-gui
-
-The GUI workers execute application tasks, save trajectory files, and write rollout metadata into MySQL.
-
-### 5. Execution
-
-#### Step 1: Start Rollouter
-
-Inside the rollout container:
-
-```bash
-cd dart_rollouter
-bash model_service.sh
-```
-
-The script starts:
-
-```bash
-python -m src.run_model
-```
-
-Configure the model service in `dart_rollouter/config/config.yaml`, especially:
-
-- `model.ckpt_path`
-- `model.service_port`
-- `model.service_endpoint`
-- `model.enable_lora` and `model.lora_adapter_path` when running LoRA baselines
-- `mysql.*`
-
-#### Step 2: Start Agent Runner
-
-Inside the GUI environment:
-
-```bash
-cd dart_rollouter
-bash run.sh
-```
-
-#### Step 3: Start Training
-
-Inside the trainer container:
-
-```bash
-bash examples/osworld/async/debug.sh
-```
-
-Edit the launch script before running. The most commonly changed fields are:
-
-- `MODEL_PATH`: base model or previous-stage checkpoint.
-- `RUN_ID`: rollout run ID consumed from MySQL.
-- `ROLLOUT_SERVER_URL`: rollout service endpoint.
-- `N_GPUS_PER_NODE`, `N_NODES`, `CUDA_VISIBLE_DEVICES`, FSDP size, and batch sizes.
-- SKC switches listed below.
-
-## 🧠 Using Selective Knowledge Control
-
-SKC is enabled from the trainer launch script and implemented in `verl/workers/actor/dp_actor.py`.
-
-```bash
-gradient_surgery=True
-gradient_surgery_state_path="/path/to/gradient_surgery_state.pt"
-gradient_surgery_all_project=False
-gradient_surgery_all_zero=False
-```
-
-The flags mean:
-
-- `gradient_surgery=True`: enable SKC. If set to `False`, the training logic follows the normal DART-GUI/verl update path.
-- `gradient_surgery_state_path`: historical knowledge state used by SKC.
-- `gradient_surgery_all_project=True`: ablation that projects all protected gradients.
-- `gradient_surgery_all_zero=True`: ablation that zeros all protected gradients.
-
-The default SKC implementation applies gradient control to a configurable MLP layer. Related optional parameters include:
-
-- `gradient_surgery_layer`
-- `gradient_surgery_hidden_size`
-- `gradient_surgery_intermediate_size`
-- `gradient_surgery_realtime_top_ratio`
-
-A typical application-stream workflow is:
-
-1. Train the first application with `gradient_surgery=False` because there is no historical state yet.
-2. Build a SKC state from the first application stage.
-3. Train the next application with `gradient_surgery=True` and `gradient_surgery_state_path` pointing to that state.
-4. After the stage finishes, build and merge the new state.
-5. Repeat for later applications.
-
-## 🔬 Baselines and Ablations
-
-This codebase also contains switches and scripts for comparison methods.
-
-Replay:
-
-```bash
-use_replay=true
-replay_run_ids='[app_a,app_b]'
-```
-
-EWC:
-
-```bash
-use_ewc=true
-ewc_state_path="/path/to/ewc_state.pt"
-ewc_coef=100
-```
-
-Build an EWC state with:
-
-```bash
-python scripts/build_ewc_state.py --help
-```
-
-LoRA continual-learning baseline:
-
-```bash
-use_lora_setting=true
-lora_rank=32
-lora_alpha=32
-lora_target_modules=all-linear
-```
-
-LoRA rollout loading is configured in `dart_rollouter/config/config.yaml`.
-
-## 📈 Efficiency Logging
-
-Optional local efficiency logging can be enabled in the trainer script:
-
-```bash
-profile_efficiency_metrics=True
-efficiency_metrics_path="logs/${EXPERIMENT_NAME}_efficiency_metrics.jsonl"
-```
-
-The log records per-step training time and SKC overhead. When remote experiment logging is unavailable, local JSONL logging is used as a fallback.
-
-## 🤝 Acknowledgments
-
-This repository is built on top of DART-GUI and verl, and uses vLLM for rollout model serving. Please refer to the official DART-GUI repository for the original training infrastructure and setup details:
-
-- https://github.com/computer-use-agents/dart-gui
-
-## 📝 Citation
-
-The SKC paper citation will be added after public release.
-
-```bibtex
-
-```
+Built on [DART-GUI](https://github.com/Computer-use-agents/dart-gui), [verl](https://github.com/volcengine/verl), and the included GUI environment infrastructure. Original licenses and source attributions are preserved.

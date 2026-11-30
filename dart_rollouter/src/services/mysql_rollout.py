@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 import json
+import os
 
 from sqlalchemy import (
     create_engine, Column, String, Integer, BigInteger, Text, func, select, update, text, Enum, TIMESTAMP, case, literal, cast, literal_column, tuple_
@@ -27,12 +28,12 @@ Base = declarative_base()
 
 # Configuration
 DB_CONFIG = {
-    'host': 'localhost',
-    'username': 'dart_rollouter',
-    'password': 'password',
-    'database': 'dart_database',
-    'port': 3306,
-    'charset': 'utf8mb4'
+    'host': os.getenv('DB_HOST', '127.0.0.1'),
+    'username': os.getenv('DB_USER', 'root'),
+    'password': os.getenv('DB_PASSWORD', ''),
+    'database': os.getenv('DB_DATABASE', 'dart'),
+    'port': int(os.getenv('DB_PORT', '3306')),
+    'charset': os.getenv('DB_CHARSET', 'utf8mb4'),
 }
 
 

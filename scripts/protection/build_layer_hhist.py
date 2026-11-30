@@ -12,7 +12,7 @@ from safetensors import safe_open
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = SCRIPT_DIR.parent.parent.parent
+PROJECT_ROOT = SCRIPT_DIR.parent.parent
 
 DEFAULT_TASKS: Tuple[Tuple[str, str], ...] = ()
 KNOWN_ROUND_NAMES: Dict[int, Tuple[str, ...]] = {}

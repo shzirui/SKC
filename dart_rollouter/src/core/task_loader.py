@@ -316,7 +316,7 @@ def process_system_prompt(instruction_root='evaluation_examples/examples_new'):
         instruction_root (str): Root directory containing instruction JSON files
     """
     # Assume hf_processor and COMPUTER_USE_PROMPT are already defined
-    processor = hf_processor('/workspace/models/UI-TARS-1.5-7B', trust_remote_code=True, use_fast=True)
+    processor = hf_processor(os.environ['MODEL_PATH'], trust_remote_code=True, use_fast=True)
     system_prompt = COMPUTER_USE_PROMPT  
     
     # --- Modification 1: Define output file path ---

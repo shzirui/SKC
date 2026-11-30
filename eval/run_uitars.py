@@ -69,6 +69,7 @@ def config() -> argparse.Namespace:
 
     # environment config
     parser.add_argument("--path_to_vm", type=str, default=None)
+    parser.add_argument("--server_url", default=os.environ.get("GUI_SERVER_URL", "http://127.0.0.1:4999"))
     parser.add_argument(
         "--headless", action="store_true", help="Run in headless machine"
     )
@@ -180,7 +181,7 @@ def test(args: argparse.Namespace, test_all_meta: dict) -> None:
     )
 
     env = RemoteDesktopEnv(
-            server_url="http://39.107.54.167:4999",
+            server_url=args.server_url,
             action_space="pyautogui",
             screen_size=(1920, 1080),
             headless=True,

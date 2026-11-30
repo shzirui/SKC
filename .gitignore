@@ -95,3 +95,7 @@ pengxiang_traj.tar.gz
 pass32_uitars_0928
 trainingdata_sample
 data/chenrui
+
+# Local SKC configuration and generated artifacts
+dart_rollouter/config/config.yaml
+artifacts/

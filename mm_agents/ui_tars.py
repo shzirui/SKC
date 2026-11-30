@@ -2,6 +2,7 @@ import ast
 import base64
 import logging
 import math
+import os
 import re
 import xml.etree.ElementTree as ET
 from io import BytesIO
@@ -604,8 +605,8 @@ class UITARSAgent:
         self.model_type = model_type
         self.runtime_conf = runtime_conf
         self.vlm = OpenAI(
-            base_url="https://sv-84202af9-22ce-4776-8ce0-43f750b345ee-8000-x-aps-o-e7d0cab77e.sproxy.hd-01.alayanew.com:22443/v1",
-            api_key="empty",
+            base_url=os.environ.get("OPENAI_BASE_URL", "http://127.0.0.1:8000/v1"),
+            api_key=os.environ.get("OPENAI_API_KEY", "empty"),
         ) # should replace with your UI-TARS server api
         self.temperature = self.runtime_conf["temperature"]
         self.top_k = self.runtime_conf["top_k"]
